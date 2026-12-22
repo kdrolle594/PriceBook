@@ -39,7 +39,7 @@ function fmtDate(iso) {
       <span class="body">
       <span class="line">
         <span class="name">{{ item.display }}</span>
-        <span class="price price-num" :class="`tone-${check.tone}`">${{ current.price.toFixed(2) }}</span>
+        <span class="price price-num" :class="`tone-${check.tone}`">${{ (current.casePrice ?? current.price).toFixed(2) }}</span>
       </span>
       <span class="line meta">
         <span class="where">
@@ -48,7 +48,7 @@ function fmtDate(iso) {
         <span v-if="sale" class="tag" :class="`tag-${sale.state}`">{{ sale.label }}</span>
       </span>
       <span v-if="current.casePrice" class="line case">
-        ${{ current.price.toFixed(2) }} each, case of {{ current.caseQty }}: ${{ current.casePrice.toFixed(2) }}
+        Case of {{ current.caseQty }}, ${{ current.price.toFixed(2) }} each
       </span>
       <span v-if="check.count > 1" class="line check">
         <DealMeter :check="check" />
