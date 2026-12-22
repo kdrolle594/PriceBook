@@ -47,6 +47,9 @@ function fmtDate(iso) {
         </span>
         <span v-if="sale" class="tag" :class="`tag-${sale.state}`">{{ sale.label }}</span>
       </span>
+      <span v-if="current.casePrice" class="line case">
+        ${{ current.price.toFixed(2) }} each, case of {{ current.caseQty }}: ${{ current.casePrice.toFixed(2) }}
+      </span>
       <span v-if="check.count > 1" class="line check">
         <DealMeter :check="check" />
         <span class="verdict" :class="`tone-${check.tone}`">{{ check.verdict }}</span>
@@ -149,6 +152,11 @@ function fmtDate(iso) {
 .price.tone-low { color: var(--low); }
 
 .meta { align-items: center; }
+
+.case {
+  font-size: 12.5px;
+  color: var(--muted);
+}
 
 .where {
   font-size: 13px;
