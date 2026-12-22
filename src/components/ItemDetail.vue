@@ -144,11 +144,11 @@ function onKeydown(e) {
         <div class="body">
           <section class="check" :class="`tone-${check.tone}`">
             <div class="check-top">
-              <span class="check-price price-num">${{ check.current.toFixed(2) }}</span>
+              <span class="check-price price-num">${{ (hist[0].casePrice ?? check.current).toFixed(2) }}</span>
               <span class="check-verdict">{{ check.verdict }}</span>
             </div>
             <p v-if="hist[0].casePrice" class="check-case">
-              ${{ hist[0].price.toFixed(2) }} each, case of {{ hist[0].caseQty }}: ${{ hist[0].casePrice.toFixed(2) }}
+              Case of {{ hist[0].caseQty }}, ${{ hist[0].price.toFixed(2) }} each
             </p>
             <template v-if="check.count > 1">
               <DealMeter :check="check" large />
