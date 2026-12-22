@@ -147,6 +147,9 @@ function onKeydown(e) {
               <span class="check-price price-num">${{ check.current.toFixed(2) }}</span>
               <span class="check-verdict">{{ check.verdict }}</span>
             </div>
+            <p v-if="hist[0].casePrice" class="check-case">
+              ${{ hist[0].price.toFixed(2) }} each, case of {{ hist[0].caseQty }}: ${{ hist[0].casePrice.toFixed(2) }}
+            </p>
             <template v-if="check.count > 1">
               <DealMeter :check="check" large />
               <p class="check-note">
@@ -353,6 +356,12 @@ function onKeydown(e) {
 
 .check-note {
   font-size: 13px;
+  color: var(--muted);
+}
+
+.check-case {
+  font-size: 14px;
+  font-weight: 600;
   color: var(--muted);
 }
 
