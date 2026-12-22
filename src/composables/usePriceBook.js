@@ -21,14 +21,28 @@ async function currentUserId() {
   return data.session?.user?.id || null
 }
 
+// Supabase returns at most 1,000 rows per request, so read a table in pages
+// until a short page comes back. Ordered by id so pages don't overlap.
+const PAGE = 1000
+async function fetchAllRows(table) {
+  const rows = []
+  for (let from = 0; ; from += PAGE) {
+    const { data } = await supabase.from(table).select('*')
+      .order('id').range(from, from + PAGE - 1).throwOnError()
+    rows.push(...data)
+    if (data.length < PAGE) break
+  }
+  return { data: rows }
+}
+
 // Fetch everything and assemble the nested shape the components render.
 async function loadAll() {
   loading.value = true
   try {
     const [f, it, pe] = await Promise.all([
       supabase.from('flyers').select('*').order('start_date', { ascending: false }).throwOnError(),
-      supabase.from('items').select('*').throwOnError(),
-      supabase.from('price_entries').select('*').throwOnError(),
+      fetchAllRows('items'),
+      fetchAllRows('price_entries'),
     ])
     const byId = new Map(it.data.map(r => [r.id, {
       id: r.id,
