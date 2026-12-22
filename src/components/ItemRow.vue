@@ -1,23 +1,23 @@
 <script setup>
 import { computed } from 'vue'
 import DealMeter from './DealMeter.vue'
-import { usePriceBook, shelfCheck } from '../composables/usePriceBook.js'
+import { latest, validity, shelfCheck } from '../composables/usePriceBook.js'
 import { useCart } from '../composables/useCart.js'
 import { photoUrl } from '../lib/photos.js'
 
 const props = defineProps({
   item: { type: Object, required: true },
   selected: { type: Boolean, default: false },
+  store: { type: String, default: '' }, // when set, show this store's latest price
 })
 
 const emit = defineEmits(['open'])
 
-const { latest, validity } = usePriceBook()
 const { inCart, toggle } = useCart()
 
 const carted = computed(() => inCart(props.item.id))
 
-const current = computed(() => latest(props.item))
+const current = computed(() => latest(props.item, props.store))
 const check = computed(() => shelfCheck(props.item))
 const sale = computed(() => validity(current.value))
 const photo = computed(() => photoUrl(props.item.photoPath))
