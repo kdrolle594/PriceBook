@@ -36,6 +36,9 @@ create table public.price_entries (
   start_date date not null,
   end_date date,
   price numeric(10,2) not null check (price > 0),
+  -- wholesale lists: price is per single item; these hold the case it's sold in
+  case_qty int check (case_qty > 0),
+  case_price numeric(10,2) check (case_price > 0),
   created_by uuid references public.profiles(id),
   created_at timestamptz not null default now(),
   unique (item_id, store, start_date)

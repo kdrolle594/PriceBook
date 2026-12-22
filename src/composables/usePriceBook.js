@@ -5,7 +5,8 @@ import { uploadPhoto, deletePhoto } from '../lib/photos.js'
 // Pre-Supabase localStorage keys — kept readable so old data can be migrated.
 const LOCAL_KEYS = ['pricebook-v2', 'pricebook-v1']
 
-// items:  [{id, canonical, display, size, photoPath, history: [{id, flyerId, store, date, endDate, price}]}]
+// items:  [{id, canonical, display, size, photoPath, history: [{id, flyerId, store, date, endDate, price, caseQty, casePrice}]}]
+// caseQty/casePrice: set only for wholesale price lists that also sell by the case (null otherwise)
 // flyers: [{id, store, startDate, endDate, itemCount, createdAt}]
 const items = ref([])
 const flyers = ref([])
@@ -45,6 +46,8 @@ async function loadAll() {
         date: r.start_date,
         endDate: r.end_date,
         price: Number(r.price),
+        caseQty: r.case_qty ?? null,
+        casePrice: r.case_price == null ? null : Number(r.case_price),
       })
     }
     items.value = [...byId.values()].filter(i => i.history.length > 0)
@@ -462,6 +465,8 @@ export function usePriceBook() {
         start_date: h.date,
         end_date: h.endDate || null,
         price: h.price,
+        case_qty: h.caseQty ?? null,
+        case_price: h.casePrice ?? null,
       }))
     )
     for (let i = 0; i < entries.length; i += 500) {

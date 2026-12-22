@@ -168,6 +168,9 @@ function onKeydown(e) {
                 <span v-if="validity(h)?.state === 'active' || validity(h)?.state === 'ending'" class="live">
                   {{ validity(h).label }}
                 </span>
+                <span v-if="h.casePrice" class="case-price">
+                  Case of {{ h.caseQty }}: ${{ h.casePrice.toFixed(2) }}
+                </span>
               </span>
               <input
                 v-if="isAdmin"
@@ -440,6 +443,12 @@ h2 {
   color: var(--low);
   font-size: 11px;
   font-weight: 600;
+  margin-left: 6px;
+}
+
+.case-price {
+  color: var(--muted);
+  font-size: 11px;
   margin-left: 6px;
 }
 
