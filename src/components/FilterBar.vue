@@ -2,10 +2,14 @@
 import { computed } from 'vue'
 
 const filter = defineModel('filter', { type: String })
+const store = defineModel('store', { type: String, default: '' }) // '' = every store
 
 const props = defineProps({
   counts: { type: Object, required: true }, // { all, deals, sale, multi }
+  stores: { type: Array, default: () => [] },
 })
+
+const storeList = computed(() => [...props.stores].sort((a, b) => a.localeCompare(b)))
 
 const options = computed(() => [
   { value: 'all', label: 'All', n: props.counts.all },
@@ -16,6 +20,13 @@ const options = computed(() => [
 </script>
 
 <template>
+  <label v-if="storeList.length > 1" class="store-pick">
+    <span class="store-label">Store</span>
+    <select v-model="store" aria-label="Show items from one store">
+      <option value="">All stores</option>
+      <option v-for="st in storeList" :key="st" :value="st">{{ st }}</option>
+    </select>
+  </label>
   <div class="chips" role="radiogroup" aria-label="Filter items">
     <button
       v-for="opt in options"
@@ -33,6 +44,32 @@ const options = computed(() => [
 </template>
 
 <style scoped>
+.store-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.store-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.store-pick select {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1.5px solid var(--hairline);
+  font: inherit;
+  font-size: 15px;
+  color: inherit;
+}
+
 .chips {
   display: flex;
   gap: 8px;

@@ -21,13 +21,27 @@ async function currentUserId() {
   return data.session?.user?.id || null
 }
 
-// Supabase returns at most 1,000 rows per request, so read a table in pages
-// until a short page comes back. Ordered by id so pages don't overlap.
+// Supabase returns at most 1,000 rows per request. Ask for the row count
+// first, then fetch every page at once instead of one after another, so a
+// slow phone connection waits for one round trip, not one per page.
+// Ordered by id so pages don't overlap.
 const PAGE = 1000
+const COLUMNS = {
+  items: 'id, canonical, display, size, photo_path',
+  price_entries: 'id, item_id, flyer_id, store, start_date, end_date, price, case_qty, case_price',
+}
 async function fetchAllRows(table) {
-  const rows = []
-  for (let from = 0; ; from += PAGE) {
-    const { data } = await supabase.from(table).select('*')
+  const { count } = await supabase.from(table)
+    .select('id', { count: 'exact', head: true }).throwOnError()
+  const pages = Math.max(1, Math.ceil((count || 0) / PAGE))
+  const results = await Promise.all(Array.from({ length: pages }, (_, n) =>
+    supabase.from(table).select(COLUMNS[table])
+      .order('id').range(n * PAGE, n * PAGE + PAGE - 1).throwOnError()
+  ))
+  const rows = results.flatMap(r => r.data)
+  // rows added between the count and the pages: pick up the rest one page at a time
+  for (let from = pages * PAGE; rows.length >= from; from += PAGE) {
+    const { data } = await supabase.from(table).select(COLUMNS[table])
       .order('id').range(from, from + PAGE - 1).throwOnError()
     rows.push(...data)
     if (data.length < PAGE) break
@@ -35,12 +49,34 @@ async function fetchAllRows(table) {
   return { data: rows }
 }
 
+// The last full load, kept on this device so the list shows straight away
+// on the next visit while fresh prices download in the background.
+const CACHE_KEY = 'shelf-check-cache-v1'
+function readCache() {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch { return null }
+}
+function writeCache(data) {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify(data)) } catch { /* full or blocked: skip */ }
+}
+export function showCached() {
+  if (items.value.length) return false
+  const cached = readCache()
+  if (!cached?.items?.length) return false
+  items.value = cached.items
+  flyers.value = cached.flyers || []
+  return true
+}
+
 // Fetch everything and assemble the nested shape the components render.
 async function loadAll() {
   loading.value = true
   try {
     const [f, it, pe] = await Promise.all([
-      supabase.from('flyers').select('*').order('start_date', { ascending: false }).throwOnError(),
+      supabase.from('flyers').select('id, store, start_date, end_date, item_count, created_at')
+        .order('start_date', { ascending: false }).throwOnError(),
       fetchAllRows('items'),
       fetchAllRows('price_entries'),
     ])
@@ -73,6 +109,7 @@ async function loadAll() {
       itemCount: r.item_count,
       createdAt: r.created_at,
     }))
+    writeCache({ items: items.value, flyers: flyers.value })
   } finally {
     loading.value = false
   }
@@ -186,9 +223,33 @@ export function migrateV1(d) {
   return { items: migratedItems, flyers: [...byKey.values()] }
 }
 
+// Newest price first. Items are rebuilt on every load and never changed in
+// place, so each item's sorted history is worked out once and remembered.
+const sortedCache = new WeakMap()
+export function sortedHist(it) {
+  let sorted = sortedCache.get(it)
+  if (!sorted) {
+    sorted = [...it.history].sort((a, b) => b.date.localeCompare(a.date))
+    sortedCache.set(it, sorted)
+  }
+  return sorted
+}
+export function latest(it, store = '') {
+  if (!store) return sortedHist(it)[0]
+  const key = storeKey(store)
+  return sortedHist(it).find(h => storeKey(h.store) === key) || sortedHist(it)[0]
+}
+export function atStore(it, store) {
+  const key = storeKey(store)
+  return it.history.some(h => storeKey(h.store) === key)
+}
+
+// Shared across every caller so the list, tabs and item rows agree.
+const q = ref('')
+const filter = ref('all')
+const storeFilter = ref('') // '' = every store
+
 export function usePriceBook() {
-  const q = ref('')
-  const filter = ref('all')
 
   // One spelling per store, from flyers and price history alike.
   const stores = computed(() => {
@@ -219,17 +280,30 @@ export function usePriceBook() {
     return v && v.state !== 'expired' ? cur.endDate : null
   }
 
+  // Items with at least one price from the chosen store (all items when none is chosen)
+  const scoped = computed(() =>
+    storeFilter.value ? items.value.filter(i => atStore(i, storeFilter.value)) : items.value
+  )
+  const scopedCounts = computed(() => ({
+    all: scoped.value.length,
+    deals: scoped.value.filter(i => i.history.length > 1 && isDeal(i)).length,
+    sale: scoped.value.filter(i => activeSaleEnd(i)).length,
+    multi: scoped.value.filter(i => i.history.length > 1).length,
+  }))
+
   const shown = computed(() => {
-    let list = items.value
+    let list = scoped.value
     if (filter.value === 'deals') list = list.filter(i => i.history.length > 1 && isDeal(i))
     if (filter.value === 'multi') list = list.filter(i => i.history.length > 1)
     if (filter.value === 'sale') list = list.filter(i => activeSaleEnd(i))
     const query = q.value.trim().toLowerCase()
     if (query) list = list.filter(i => (i.display + ' ' + i.size).toLowerCase().includes(query))
     // Active deals first (soonest to end on top), then the old ordering.
+    // Work out each item's sale end once, not on every comparison.
+    const end = new Map(list.map(i => [i, activeSaleEnd(i)]))
     return [...list].sort((a, b) => {
-      const ae = activeSaleEnd(a)
-      const be = activeSaleEnd(b)
+      const ae = end.get(a)
+      const be = end.get(b)
       if (!!ae !== !!be) return ae ? -1 : 1
       if (ae && be && ae !== be) return ae.localeCompare(be)
       return b.history.length - a.history.length || a.display.localeCompare(b.display)
@@ -240,12 +314,6 @@ export function usePriceBook() {
     [...flyers.value].sort((a, b) => b.startDate.localeCompare(a.startDate))
   )
 
-  function sortedHist(it) {
-    return [...it.history].sort((a, b) => b.date.localeCompare(a.date))
-  }
-  function latest(it) {
-    return sortedHist(it)[0]
-  }
   function minPrice(it) {
     return Math.min(...it.history.map(h => h.price))
   }
@@ -511,8 +579,8 @@ export function usePriceBook() {
   }
 
   return {
-    items, flyers, sortedFlyers, loading, q, filter,
-    stores, dealCount, multiCount, saleCount, shown,
+    items, flyers, sortedFlyers, loading, q, filter, storeFilter,
+    stores, dealCount, multiCount, saleCount, scopedCounts, shown,
     sortedHist, latest, minPrice, isDeal, deltaPct, validity,
     loadAll, mergeFlyer, deleteFlyer, exportJSON, importJSON, localBackup, clearAll,
     updateItem, deleteItem, updateEntry, deleteEntry, mergeItems, addManualPrice,

@@ -167,3 +167,31 @@ describe('shelfCheck', () => {
     expect(shelfCheck(item(2, 8))).toMatchObject({ pct: 1, verdict: 'Highest price seen' })
   })
 })
+
+describe('store view', () => {
+  const tide = {
+    id: 't', canonical: 'tide', display: 'Tide', size: '34oz', history: [
+      { store: 'Cost Right', date: '2026-12-01', endDate: null, price: 9 },
+      { store: 'BWA Freeport', date: '2026-12-14', endDate: null, price: 8 },
+    ],
+  }
+  const milk = {
+    id: 'm', canonical: 'milk', display: 'Milk', size: '1gal', history: [
+      { store: 'Cost Right', date: '2026-12-02', endDate: null, price: 5 },
+    ],
+  }
+
+  it('shows only items priced at the chosen store, with that store’s price', async () => {
+    const { latest } = await import('./usePriceBook.js')
+    const book = usePriceBook()
+    book.items.value = [tide, milk]
+    book.storeFilter.value = 'bwa freeport'
+    expect(book.shown.value.map(i => i.id)).toEqual(['t'])
+    expect(book.scopedCounts.value.all).toBe(1)
+    expect(latest(tide, 'Cost Right').price).toBe(9)
+    expect(latest(tide).price).toBe(8)
+    book.storeFilter.value = ''
+    expect(book.shown.value.length).toBe(2)
+    book.items.value = []
+  })
+})

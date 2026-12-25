@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, nextTick, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import AppHeader from './components/AppHeader.vue'
 import UploadZone from './components/UploadZone.vue'
 import FilterBar from './components/FilterBar.vue'
@@ -12,15 +12,16 @@ import ItemDetail from './components/ItemDetail.vue'
 import AddPriceForm from './components/AddPriceForm.vue'
 import CartView from './components/CartView.vue'
 import TabBar from './components/TabBar.vue'
-import { usePriceBook } from './composables/usePriceBook.js'
+import { usePriceBook, showCached } from './composables/usePriceBook.js'
+import { promptCanonicals, snapToExisting } from './lib/matchKey.js'
 import { useCart } from './composables/useCart.js'
 import { useAuth } from './composables/useAuth.js'
 import { extractFlyer } from './lib/extractFlyer.js'
 import { isConfigured } from './lib/supabase.js'
 
 const {
-  items, flyers, sortedFlyers, loading, q, filter,
-  stores, dealCount, multiCount, saleCount, shown,
+  items, flyers, sortedFlyers, loading, q, filter, storeFilter,
+  stores, dealCount, scopedCounts, shown,
   loadAll, mergeFlyer, deleteFlyer, exportJSON, importJSON, localBackup, clearAll,
 } = usePriceBook()
 
@@ -62,12 +63,30 @@ async function onScan() {
   uploader.value?.pick()
 }
 
-const filterCounts = computed(() => ({
-  all: items.value.length,
-  deals: dealCount.value,
-  sale: saleCount.value,
-  multi: multiCount.value,
-}))
+const filterCounts = scopedCounts
+
+// Phones choke drawing thousands of rows at once, so the list grows in
+// pages as you scroll. Any new search, filter or store starts from the top.
+const PAGE_SIZE = 60
+const limit = ref(PAGE_SIZE)
+const visible = computed(() => shown.value.slice(0, limit.value))
+watch([q, filter, storeFilter], () => { limit.value = PAGE_SIZE })
+function showMore() {
+  if (limit.value < shown.value.length) limit.value += PAGE_SIZE
+}
+const moreMarker = ref(null)
+let observer = null
+onMounted(() => {
+  if (!('IntersectionObserver' in window)) return
+  observer = new IntersectionObserver(entries => {
+    if (entries.some(e => e.isIntersecting)) showMore()
+  }, { rootMargin: '600px' })
+})
+watch(moreMarker, (el, old) => {
+  if (old) observer?.unobserve(old)
+  if (el) observer?.observe(el)
+})
+onBeforeUnmount(() => observer?.disconnect())
 const busy = ref(false)
 const progress = ref('')
 const status = ref('')
@@ -86,8 +105,10 @@ const detailItem = computed(() => items.value.find(i => i.id === detailId.value)
 
 const manualAddOpen = ref(false)
 
-// Reads are public — load straight away, session or not.
+// Reads are public — load straight away, session or not. Last visit's
+// prices show at once while the fresh ones download.
 if (isConfigured) {
+  showCached()
   loadAll().catch(err => fail(`Could not load prices: ${err.message}`))
 }
 
@@ -104,9 +125,11 @@ async function onFiles(files) {
     const file = files[i]
     const which = files.length > 1 ? ` (flyer ${i + 1} of ${files.length})` : ''
     try {
-      const parsed = await extractFlyer(file, knownCanonicals.value, step => {
+      const parsed = await extractFlyer(file, promptCanonicals(items.value), step => {
         progress.value = step === 'photos' ? `Finding product photos${which}…` : `Reading prices${which}…`
       })
+      // exact matches to items already in the book reuse those items
+      parsed.i = snapToExisting(parsed.i || [], items.value)
       pendingReviews.value.push({ fileName: file.name, file, parsed })
     } catch (err) {
       errors.push(`${file.name}: ${err.message}`)
@@ -256,18 +279,24 @@ async function onSignOut() {
           <p class="status" :class="{ err: isErr, shown: status }" role="status">{{ status }}</p>
 
           <template v-if="items.length">
-            <FilterBar v-model:filter="filter" :counts="filterCounts" />
+            <FilterBar v-model:filter="filter" v-model:store="storeFilter" :counts="filterCounts" :stores="stores" />
 
             <ul v-if="shown.length" class="item-list">
               <ItemRow
-                v-for="it in shown"
+                v-for="it in visible"
                 :key="it.canonical"
                 :item="it"
+                :store="storeFilter"
                 :selected="isWide && it.id === detailId"
                 @open="detailId = it.id"
               />
             </ul>
-            <p v-else class="no-match">Nothing matches. Try another search or filter.</p>
+            <div v-if="visible.length < shown.length" ref="moreMarker" class="more">
+              <button class="more-btn" @click="showMore">
+                Show more ({{ shown.length - visible.length }} left)
+              </button>
+            </div>
+            <p v-if="!shown.length" class="no-match">Nothing matches. Try another search, filter or store.</p>
 
             <FlyerLog :flyers="sortedFlyers" :can-delete="isAdmin" @delete="onDeleteFlyer" />
           </template>
@@ -443,6 +472,22 @@ async function onSignOut() {
 .status {
   font-size: 14px;
   color: var(--muted);
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0 4px;
+}
+
+.more-btn {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 99px;
+  background: var(--surface);
+  border: 1.5px solid var(--hairline);
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .status:not(.shown) {
